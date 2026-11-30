@@ -128,6 +128,13 @@ jobs:
           VERSION: ${{ steps.ver.outputs.version }}
         run: bash airgap/bump-sdk.sh --provisional "$VERSION"
 
+      # The check release-tag.yaml runs on the merge commit, run here first so
+      # a bump it would refuse fails the train rather than the merged release.
+      - name: Check go.sum against the bump
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: bash airgap/verify-sdk-sums.sh --local "$VERSION"
+
       - name: Commit and open PR
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
