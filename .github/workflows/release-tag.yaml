@@ -143,12 +143,28 @@ jobs:
           go-version-file: component/go.mod
           cache: false
 
+      # The release scripts come from this workflow's own commit on main, not
+      # from the release commit: a dispatch may name a release commit that
+      # predates a fix to them, and recovering that release must not re-run the
+      # bug. They are run against the release commit's checkout.
+      - name: Check out the release scripts
+        if: steps.ver.outputs.release == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          path: release-scripts
+          sparse-checkout: |
+            .github/scripts
+            airgap
+
       - name: Check go.sum against the commit being tagged
         if: steps.ver.outputs.release == 'true' && steps.ver.outputs.tag_exists != 'true'
         env:
           VERSION: ${{ steps.ver.outputs.version }}
+          SDK_REPO_ROOT: ${{ github.workspace }}
         run: |
-          if ! bash airgap/verify-sdk-sums.sh --local "$VERSION"; then
+          if ! bash release-scripts/airgap/verify-sdk-sums.sh --local "$VERSION"; then
             echo "::error::An example go.sum disagrees with component/ at this commit (see the WRONG lines above), most likely because component/ changed on main after the release PR was prepared. Nothing was tagged. Bump the examples again (airgap/bump-sdk.sh --provisional $VERSION) in a PR, then dispatch this workflow with the new merge commit."
             exit 1
           fi
@@ -175,7 +191,8 @@ jobs:
         if: steps.ver.outputs.release == 'true'
         env:
           VERSION: ${{ steps.ver.outputs.version }}
-        run: bash airgap/verify-sdk-sums.sh --published "$VERSION"
+          SDK_REPO_ROOT: ${{ github.workspace }}
+        run: bash release-scripts/airgap/verify-sdk-sums.sh --published "$VERSION"
 
       - name: Create draft GitHub Release
         id: draft
@@ -200,17 +217,6 @@ jobs:
           args=(--draft --title "$TAG" --generate-notes --verify-tag)
           [ -n "$PREVIOUS_TAG" ] && args+=(--notes-start-tag "$PREVIOUS_TAG")
           gh release create "$TAG" "${args[@]}"
-
-      # The release scripts come from this workflow's own commit on main. The
-      # release commit a dispatch names may predate them.
-      - name: Check out the release scripts
-        if: steps.ver.outputs.release == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
-          path: release-scripts
-          sparse-checkout: .github/scripts
 
       # The assets go outside the checkout, so nothing from the commit can land
       # among the uploaded files.
