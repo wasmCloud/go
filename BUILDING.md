@@ -307,9 +307,18 @@ sum.golang.org (`--published`).
 
 If `component/` changes on `main` while the release PR is open, the hashes no
 longer match and `release-tag.yaml` refuses to tag. Close the PR, delete its
-branch and run the train again. If the workflow fails after tagging, dispatch
-**Release tag** with the merge commit's sha; every step skips work that is
-already done.
+branch and run the train again. If the workflow fails for any other reason,
+before or after tagging, fix the cause on `main` and dispatch **Release tag**
+with the merge commit's sha. It runs its checks with `main`'s copy of the
+release scripts, so a fix there also applies to a release commit that is
+already merged, and every step skips work that is already done.
+
+Do not push a `component/v*` tag by hand. The GitHub Release, its signed
+assets and the check that the air-gapped build passed all come from
+**Release tag**, and a tag pushed by hand skips them. The air-gapped run on a
+tag waits for proxy.golang.org and sum.golang.org to serve the new version
+before it builds, since both can 404 a tag for several minutes after it is
+pushed.
 
 While the PR is open, and on `main` until the tag lands, the version-drift check
 accepts `SDK_VERSION` as a pending release and the offline build is skipped

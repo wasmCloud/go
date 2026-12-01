@@ -14,11 +14,20 @@
 #                main after the release PR was prepared: nothing is pushed.
 #   --published  Resolve through proxy.golang.org, which also checks
 #                sum.golang.org. A mismatch here would be a real integrity
-#                failure and should never happen after --local passed.
+#                failure and should never happen after --local passed. A tag
+#                pushed moments ago can 404 for several minutes (the proxy also
+#                caches a lookup made before the tag existed), so this mode
+#                retries for up to ten minutes; the air-gapped build on a tag
+#                runs it first for that reason.
+#
+# SDK_REPO_ROOT checks a checkout other than the one this script is in.
+# release-tag.yaml runs main's copy of this script against an older release
+# commit, so a fix here also repairs a release that is already merged.
 
 set -euo pipefail
 
-REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+REPO_ROOT=$(cd "${SDK_REPO_ROOT:-${SCRIPT_DIR}/..}" && pwd)
 cd "$REPO_ROOT"
 
 mode=${1:-}
@@ -42,22 +51,24 @@ if [ "$mode" = "--local" ]; then
     git tag "$tag" HEAD
     echo "created local-only tag ${tag} at $(git rev-parse --short HEAD)"
   fi
-  # shellcheck source=local-sdk-env.sh
-  . airgap/local-sdk-env.sh
+  # shellcheck source=SCRIPTDIR/local-sdk-env.sh
+  . "${SCRIPT_DIR}/local-sdk-env.sh"
   local_sdk_env "$REPO_ROOT"
 else
   export GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org GOPRIVATE='' GONOSUMDB='' GONOPROXY=''
 fi
 
 # Outside the repo, so no go.mod is in play.
+attempts=6
+[ "$mode" = "--published" ] && attempts=20
 json=""
-for attempt in 1 2 3 4 5 6; do
+for ((attempt = 1; attempt <= attempts; attempt++)); do
   if json=$(cd "$scratch" && go mod download -json "${module}@${version}"); then
     break
   fi
   json=""
-  [ "$attempt" -lt 6 ] || break
-  echo "download attempt ${attempt}/6 failed; retrying in 30s" >&2
+  [ "$attempt" -lt "$attempts" ] || break
+  echo "download attempt ${attempt}/${attempts} failed; retrying in 30s" >&2
   sleep 30
 done
 if [ -z "$json" ]; then
