@@ -127,11 +127,16 @@ func statusFor(subject string, err error) (int, string) {
 	case errors.Is(err, nats.ErrDisconnected):
 		return http.StatusBadGateway, "not connected to NATS"
 
-	default:
-		// A responder existed but did not answer in time, or the
-		// connection failed mid-request. Both leave the request in an
-		// unknown state — it may well have been processed.
+	case errors.Is(err, nats.ErrTimeout):
+		// A responder may have received the request and not answered in
+		// time, so the request is in an unknown state — it may well have
+		// been processed.
 		return http.StatusGatewayTimeout, "no reply within the timeout"
+
+	default:
+		// Anything else, such as the connection failing mid-request. That
+		// leaves the request in an unknown state too.
+		return http.StatusBadGateway, "request to " + subject + " failed"
 	}
 }
 

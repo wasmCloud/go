@@ -115,7 +115,7 @@ func dispatch(msg nats.Message) ([]byte, error) {
 // subject is an inbox the requester generated rather than anything this
 // service knows in advance — so `subject-allow` has to cover the inbox
 // prefix (`_INBOX.>`) or every answer comes back as a
-// [nats.SubjectDeniedError] that the requester only ever sees as a timeout.
+// [nats.DeniedError] that the requester only ever sees as a timeout.
 func reply(subject string, body []byte, headers []nats.Header) error {
 	if len(body) > maxReplyBytes {
 		body = body[:maxReplyBytes]
