@@ -23,12 +23,13 @@ timeout or it does not, and nothing is retried for you.
 The error handling is the part worth reading. `nats.Request` fails in four
 ways that mean genuinely different things — nobody is listening
 (`ErrNoResponders`, 503), the subject is outside the workload's grant
-(`SubjectDeniedError`, 403), the payload is too big
-(`MaxPayloadExceededError`, 413), and nobody answered in time (504) — and
-the SDK reports each as a distinct Go error rather than a string to match
-on. Only the first three are safe to retry blindly; a timeout leaves the
-request in an unknown state, because the responder may well have done the
-work.
+(`DeniedError`, 403), the payload is too big
+(`MaxPayloadExceededError`, 413), and nobody answered in time
+(`ErrTimeout`, 504) — and the SDK reports each as a distinct Go error rather
+than a string to match on. Only the first three are safe to retry blindly; a
+timeout leaves the request in an unknown state, because the responder may
+well have done the work. Anything else, such as the connection failing
+mid-request, is a 502.
 
 ## Prerequisites
 
