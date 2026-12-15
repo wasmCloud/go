@@ -31,7 +31,7 @@
 // componentizego_async build tag and patched Go toolchain). The package
 // itself also compiles under default build tags.
 //
-// # Labeled bindings, and why not wasi:keyvalue
+// # Labeled bindings, and wasi:keyvalue
 //
 // This package wraps `wasmcloud:keyvalue`, and it is deliberate: the host's
 // `wasmcloud:keyvalue` plugin binds both routes. A component that imports the
@@ -40,14 +40,20 @@
 // workload's default backend, the unnamed hostInterfaces entry, `backend:`
 // and all. An unregistered `backend:` name fails loudly at bind.
 //
-// `wasi:keyvalue@0.2.0-draft` is not a drop-in swap for reaching a second
-// backend. Its multiplexer links `(implements ..)` instances only, so an
-// unnamed entry is not served by it at all: the plain import falls through to
-// the standalone NATS-backed `wasi:keyvalue` plugin, which has no `backend:`
-// key and ignores the one the entry carries — the data lands in a JetStream
-// KV bucket with nothing logged. Probe for it by setting
-// `backend: bogus-backend`; if the workload still deploys and serves traffic,
-// the key is being discarded.
+// A plain `wasi:keyvalue@0.2.0-draft` import can also reach a named backend
+// since wasmCloud v2.13.0. The host's multiplexing `wasi:keyvalue` plugin, the
+// one that serves `(implements ..)` labels, now also serves a plain import when
+// the unnamed hostInterfaces entry names a `backend:`, when the operator
+// declares an unnamed binding, or when the operator's plugin entry sets
+// `backend` in its own config. With none of those, the plain import still goes
+// to the standalone `wasi:keyvalue` plugin, which has no `backend:` key.
+//
+// Hosts older than v2.13.0 link the multiplexer to `(implements ..)` instances
+// only. There a plain `wasi:keyvalue` import always falls through to the
+// standalone plugin, which ignores the entry's `backend:`, and the data lands
+// in that plugin's own store with nothing logged. Probe an older host by
+// setting `backend: bogus-backend`; if the workload still deploys and serves
+// traffic, the key is being discarded.
 //
 // A `name:` on the entry has the same consequence here as everywhere else: it
 // selects the `(implements <label>)` instance, leaving the plain instance
