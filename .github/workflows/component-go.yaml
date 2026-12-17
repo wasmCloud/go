@@ -158,6 +158,13 @@ jobs:
               nats kv add feature-flags --history 5
             test-command: nats kv put feature-flags flag.dark-mode on >/dev/null && sleep 2 && test "$(nats kv get feature-flags active --raw)" = "dark-mode"
 
+          # Build-only: the example needs two NATS servers, each behind its
+          # own named host binding, which this one-server harness does not
+          # set up. The README runs it end to end on a kind cluster.
+          - folder: nats-kv-two-servers
+            skip-dev-test: true
+            test-command: "true"
+
           # Build-only: this example is two components in two `wash dev`
           # sessions (the gateway fronts the service over NATS), which the
           # single-component harness below cannot express. Exercising it needs

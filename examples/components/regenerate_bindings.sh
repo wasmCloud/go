@@ -7,8 +7,9 @@
 # provides, and componentize-go generates that glue at build time. A few
 # declare an extra world of their own and commit the resulting bindings so the
 # package is importable from handwritten code: wasi:keyvalue and wasi:otel
-# imports, and in nats-kv-streaming the shared wasmcloud:archive contract (one
-# package per side of it) and the recorder's wasi:cli/run export glue. Those
+# imports, in nats-kv-streaming the shared wasmcloud:archive contract (one
+# package per side of it) and the recorder's wasi:cli/run export glue, and in
+# nats-kv-two-servers one package per `(implements ..)` label. Those
 # committed files are what this script refreshes.
 #
 # Run it after bumping componentize-go, since the wit-bindgen version travels
@@ -87,6 +88,60 @@ for target in "${TARGETS[@]}"; do
       \( -name 'wit_bindings.go' -o -name 'wit_exports.go' -o -name 'empty.s' \) -print \
       | sed 's|^\./||' | sort
   )
+
+  [ "$changed" -eq 0 ] && echo "    already up to date"
+done
+
+# Labeled `(implements ..)` imports: one Go package per label, at
+# <module>/imports/<label>. Each label is generated from its own one-label
+# world (`<module>-bindings-<label>`): generating several labels of one
+# interface together makes the later labels call stream/future helpers that
+# are emitted only in the first label's package. `--pkg-name` is the SDK, so
+# unlabeled interfaces (wasmcloud:nats/types) resolve to the SDK's committed
+# packages and share its Go types.
+#
+# module : label
+LABELED=(
+  "nats-kv-two-servers:east"
+  "nats-kv-two-servers:west"
+)
+
+for target in "${LABELED[@]}"; do
+  mod=${target%%:*}
+  label=${target#*:}
+  world="wasmcloud:examples/${mod}-bindings-${label}@0.1.0"
+
+  echo "==> ${mod}/imports/${label} (${world})"
+  out="$tmp/$mod-$label"
+
+  (
+    cd "$mod"
+    go tool componentize-go \
+      --ignore-toml-files \
+      -w "$world" \
+      -d wit \
+      bindings \
+      --format \
+      -o "$out" \
+      --pkg-name go.wasmcloud.dev/component \
+      --include-versions >/dev/null
+  )
+
+  changed=0
+  for f in wit_bindings.go empty.s; do
+    src="$out/imports/$label/$f"
+    dst="$mod/imports/$label/$f"
+    if [ ! -f "$src" ]; then
+      echo "    WARNING: generator no longer produces imports/${label}/${f}" >&2
+      continue
+    fi
+    if ! cmp -s "$src" "$dst"; then
+      mkdir -p "$(dirname "$dst")"
+      cp "$src" "$dst"
+      echo "    updated imports/${label}/${f}"
+      changed=$((changed + 1))
+    fi
+  done
 
   [ "$changed" -eq 0 ] && echo "    already up to date"
 done

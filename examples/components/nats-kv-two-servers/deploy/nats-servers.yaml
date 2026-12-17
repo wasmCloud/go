@@ -1,0 +1,179 @@
+# Two independent NATS servers, `nats-east` and `nats-west`, in namespace
+# nats-kv. Neither is the wasmCloud control-plane NATS, and they are not
+# clustered with each other: a key written to one is invisible to the other.
+# Each has JetStream on and its own auth token, and each gets a KV bucket
+# named `demo-kv`, created by the `create-buckets` Job below.
+#
+#   kubectl apply -f deploy/nats-servers.yaml
+#   kubectl -n nats-kv wait --for=condition=complete job/create-buckets --timeout=120s
+#
+# The tokens are test values. The wasmCloud host needs the same two tokens, as
+# Secrets in its own namespace: see nats-binding-secrets.yaml.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: nats-kv
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: nats-east-token
+  namespace: nats-kv
+stringData:
+  token: east-s3cret
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: nats-west-token
+  namespace: nats-kv
+stringData:
+  token: west-s3cret
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nats-east
+  namespace: nats-kv
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: nats-east}
+  template:
+    metadata:
+      labels: {app: nats-east}
+    spec:
+      containers:
+        - name: nats
+          image: nats:2.12.15-alpine
+          # -js: JetStream (KV is built on it). -sd: where it stores. -n: the
+          # server name, which `nats server info` reports, so a client can
+          # tell the two apart.
+          args: ["-js", "-sd", "/data", "-n", "nats-east", "-m", "8222", "--auth", "$(NATS_TOKEN)"]
+          env:
+            - name: NATS_TOKEN
+              valueFrom: {secretKeyRef: {name: nats-east-token, key: token}}
+          ports:
+            - {name: client, containerPort: 4222}
+            - {name: monitor, containerPort: 8222}
+          readinessProbe:
+            httpGet: {path: "/healthz?js-enabled-only=true", port: 8222}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+      # emptyDir: the bucket and its keys go when the pod does. Rerun the
+      # create-buckets Job after a restart.
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nats-east
+  namespace: nats-kv
+spec:
+  selector: {app: nats-east}
+  ports:
+    - {name: client, port: 4222, targetPort: client}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nats-west
+  namespace: nats-kv
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: nats-west}
+  template:
+    metadata:
+      labels: {app: nats-west}
+    spec:
+      containers:
+        - name: nats
+          image: nats:2.12.15-alpine
+          args: ["-js", "-sd", "/data", "-n", "nats-west", "-m", "8222", "--auth", "$(NATS_TOKEN)"]
+          env:
+            - name: NATS_TOKEN
+              valueFrom: {secretKeyRef: {name: nats-west-token, key: token}}
+          ports:
+            - {name: client, containerPort: 4222}
+            - {name: monitor, containerPort: 8222}
+          readinessProbe:
+            httpGet: {path: "/healthz?js-enabled-only=true", port: 8222}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nats-west
+  namespace: nats-kv
+spec:
+  selector: {app: nats-west}
+  ports:
+    - {name: client, port: 4222, targetPort: client}
+---
+# Creates `demo-kv` on both servers. Out of band on purpose: the component
+# imports only `kv` under each label (one label is one interface instance),
+# so it cannot also import `kv-admin` for that label to create the bucket
+# itself. `nats kv add` on an existing bucket with the same config is a no-op,
+# so the Job is safe to rerun.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: create-buckets
+  namespace: nats-kv
+spec:
+  backoffLimit: 20
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: nats-box
+          image: natsio/nats-box:0.18.1
+          env:
+            - name: EAST_TOKEN
+              valueFrom: {secretKeyRef: {name: nats-east-token, key: token}}
+            - name: WEST_TOKEN
+              valueFrom: {secretKeyRef: {name: nats-west-token, key: token}}
+          command:
+            - sh
+            - -ec
+            - |
+              nats -s nats://nats-east.nats-kv.svc.cluster.local:4222 --token "$EAST_TOKEN" \
+                kv add demo-kv --history 5 --storage file
+              nats -s nats://nats-west.nats-kv.svc.cluster.local:4222 --token "$WEST_TOKEN" \
+                kv add demo-kv --history 5 --storage file
+---
+# A nats CLI pod for looking at each server directly, around the component:
+#
+#   kubectl -n nats-kv exec nats-box -- east kv get demo-kv greeting
+#   kubectl -n nats-kv exec nats-box -- west kv ls demo-kv
+#
+# `east` and `west` are `nats` already pointed at that server with its token.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: nats-box
+  namespace: nats-kv
+spec:
+  containers:
+    - name: nats-box
+      image: natsio/nats-box:0.18.1
+      env:
+        - name: EAST_TOKEN
+          valueFrom: {secretKeyRef: {name: nats-east-token, key: token}}
+        - name: WEST_TOKEN
+          valueFrom: {secretKeyRef: {name: nats-west-token, key: token}}
+      command:
+        - sh
+        - -c
+        - |
+          printf '#!/bin/sh\nexec nats -s nats://nats-east.nats-kv.svc.cluster.local:4222 --token "$EAST_TOKEN" "$@"\n' > /usr/local/bin/east
+          printf '#!/bin/sh\nexec nats -s nats://nats-west.nats-kv.svc.cluster.local:4222 --token "$WEST_TOKEN" "$@"\n' > /usr/local/bin/west
+          chmod +x /usr/local/bin/east /usr/local/bin/west
+          exec sleep infinity

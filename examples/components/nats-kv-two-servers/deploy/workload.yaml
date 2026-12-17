@@ -1,0 +1,105 @@
+# The workload's half: one component, two named wasmcloud:nats entries, and
+# the route to it.
+#
+#   kubectl apply -f deploy/workload.yaml
+#
+# Each wasmcloud:nats `name:` must match a key under the host group's
+# `bindings:` (values.wasmcloud.yaml) and an `(implements ..)` label in
+# wit/world.wit. Under the default `workloadConfig: deny`, this manifest may
+# not set `servers`, a credential, or widen `bucket-allow`: it names the
+# bindings it wants and nothing else.
+apiVersion: v1
+kind: Service
+metadata:
+  name: nats-kv-two-servers
+  namespace: wasmcloud
+spec:
+  # No selector: the operator writes this Service's EndpointSlices, pointing
+  # them at the host pods running the workload. The port must be named
+  # `http`, because Kubernetes matches slice ports to Service ports by name.
+  ports:
+    - name: http
+      port: 80
+      protocol: TCP
+---
+apiVersion: runtime.wasmcloud.dev/v1alpha1
+kind: WorkloadDeployment
+metadata:
+  name: nats-kv-two-servers
+  namespace: wasmcloud
+spec:
+  replicas: 1
+  template:
+    spec:
+      hostSelector:
+        hostgroup: default
+      kubernetes:
+        service:
+          name: nats-kv-two-servers
+      components:
+        - name: app
+          # The registry as the host pod sees it (kind-registry on the kind
+          # network), not localhost:5001.
+          image: kind-registry:5000/nats-kv-two-servers:0.1.0
+          imagePullPolicy: Always
+      hostInterfaces:
+        # A P3 component exports wasi:http/handler@0.3.0.
+        - namespace: wasi
+          package: http
+          interfaces: [handler]
+          config:
+            # The hostname the host routes on. Traefik forwards the original
+            # Host header, so this must match the Ingress rule below.
+            host: kv.localhost
+        # wasi:logging is a host plugin like any other: a component that
+        # imports it and does not declare it here fails to start with "a
+        # matching implementation was not found in the linker".
+        - namespace: wasi
+          package: logging
+          interfaces: [logging]
+
+        # The `east` binding -> nats-east. `types` is listed because `kv`
+        # uses its `nats-error`; it is the plain, unlabeled import in the
+        # component and has no functions to route.
+        - namespace: wasmcloud
+          package: nats
+          version: "0.1.4"
+          name: east
+          interfaces: [types, kv]
+          config:
+            # Workload-owned, so allowed under `deny`. Bounds every request
+            # on this connection: without it, a call to a server that is
+            # down waits on the reconnecting client until the ingress gives
+            # up, and a request that touches both servers stalls with it.
+            request-timeout-ms: "2000"
+
+        # The `west` binding -> nats-west. Same interfaces, different
+        # connection: only the name differs.
+        - namespace: wasmcloud
+          package: nats
+          version: "0.1.4"
+          name: west
+          interfaces: [types, kv]
+          config:
+            request-timeout-ms: "2000"
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: nats-kv-two-servers
+  namespace: wasmcloud
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: kv.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: nats-kv-two-servers
+                port:
+                  number: 80

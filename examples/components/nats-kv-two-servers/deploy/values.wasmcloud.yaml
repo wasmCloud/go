@@ -1,0 +1,63 @@
+# wasmCloud runtime-operator values for nats-kv-two-servers on one kind node.
+#
+#   helm upgrade --install wasmcloud oci://ghcr.io/wasmcloud/charts/runtime-operator \
+#     --version 2.14.0 -n wasmcloud -f deploy/values.wasmcloud.yaml --wait
+#
+# The part this example is about is the host group's `plugins` entry: the
+# operator's half of the two named wasmcloud:nats bindings.
+
+# HTTP reaches workloads through Kubernetes Services whose EndpointSlices the
+# operator manages (the WorkloadDeployment's `kubernetes.service.name`), with
+# Traefik in front. The deprecated runtime-gateway is not needed.
+gateway:
+  enabled: false
+
+runtime:
+  # kind-registry:5000 is plain HTTP. This flag switches every OCI pull the
+  # host makes to plain HTTP, which works here only because every component
+  # comes from that one registry. Use `ociCaPaths` for a registry behind a
+  # private CA.
+  extraArgs:
+    - "--allow-insecure-registries"
+
+  hostGroups:
+    - name: default
+      replicas: 1
+      service:
+        type: ClusterIP
+      http:
+        enabled: true
+        port: 80
+
+      plugins:
+        # No `image`/`file`: this configures the wasmcloud-nats plugin built
+        # into the host rather than loading a new one.
+        - id: wasmcloud-nats
+          # No entry-level `config`. That layer is the base under every
+          # binding and also the unnamed default route. With it empty, a
+          # workload that imports plain (unlabeled) wasmcloud:nats gets no
+          # grant at all.
+          #
+          # `workloadConfig` is left at its default, `deny`: a workload
+          # manifest may not set `servers`, a credential, or widen a grant.
+          bindings:
+            # Each key is an `(implements ..)` label. It must match the
+            # label in wit/world.wit and a `hostInterfaces[].name` in
+            # deploy/workload.yaml.
+            east:
+              config:
+                # The connection string. Leave `servers` unset to dial the
+                # host group's own NATS; set it to reach any other server.
+                servers: nats://nats-east.nats-kv.svc.cluster.local:4222
+                # Deny by default. The bucket name is the same on both
+                # servers; the grant belongs to the binding, not the name.
+                bucket-allow: demo-kv
+              # `token` for this connection alone (nats-binding-secrets.yaml).
+              secretFrom:
+                - nats-east-creds
+            west:
+              config:
+                servers: nats://nats-west.nats-kv.svc.cluster.local:4222
+                bucket-allow: demo-kv
+              secretFrom:
+                - nats-west-creds

@@ -1,0 +1,4 @@
+# Adds this component's world (the two labeled wasmcloud:nats/kv imports);
+# .wash/config.yaml names it next to the SDK's wasip3 world.
+worlds = ["wasmcloud:examples/nats-kv-two-servers@0.1.0"]
+wit_paths = ["wit"]
