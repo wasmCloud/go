@@ -67,6 +67,7 @@ updates:
       - "/examples/components/nats-kv-streaming/query"
       - "/examples/components/nats-kv-streaming/recorder"
       - "/examples/components/nats-kv-streaming/store"
+      - "/examples/components/nats-kv-two-servers"
       - "/examples/components/nats-kv-watch"
       - "/examples/components/nats-request-reply/gateway"
       - "/examples/components/nats-request-reply/service"

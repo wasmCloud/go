@@ -1,0 +1,35 @@
+package wasmcloud:examples@0.1.0;
+
+// One HTTP component, two NATS servers, one KV bucket on each.
+//
+// Built together with the SDK's wasip3 world, which provides the
+// wasi:http/handler@0.3.0 export and wasi:logging. That world carries no
+// wasmcloud:nats, which matters: this workload binds only the labeled
+// instances below, so a plain wasmcloud:nats import would be left unlinked
+// and the workload would fail to start.
+//
+// `east` and `west` are `(implements ..)` labels. Each one must match a key
+// under the host group's `wasmcloud-nats` plugin `bindings:` and a
+// `hostInterfaces[].name` in the workload manifest.
+world nats-kv-two-servers {
+  // `wasmcloud:nats/types@0.1.4` arrives with `kv` and stays unlabeled, so
+  // both labels share the SDK's Go type for `nats-error`.
+  //
+  // One label is one interface instance: WIT rejects importing `east` twice,
+  // so this component cannot also take `kv-admin` from the `east` binding.
+  // The buckets are created out of band (deploy/nats-servers.yaml).
+  import east: wasmcloud:nats/kv@0.1.4;
+  import west: wasmcloud:nats/kv@0.1.4;
+}
+
+// Bindings-generation worlds, one label each, used only by
+// ../regenerate_bindings.sh. Generating both labels from one world makes the
+// second label's package call `select` stream/future helpers that are emitted
+// only in the first label's package, so each label gets its own world.
+world nats-kv-two-servers-bindings-east {
+  import east: wasmcloud:nats/kv@0.1.4;
+}
+
+world nats-kv-two-servers-bindings-west {
+  import west: wasmcloud:nats/kv@0.1.4;
+}

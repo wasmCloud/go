@@ -1,0 +1,9 @@
+build:
+  # Both worlds, named explicitly: `wasmcloud:nats` is async throughout, so
+  # this is a WASI P3 component and takes the SDK's wasip3 world
+  # (wasi:http/handler@0.3.0). Its own world adds the two labeled kv imports.
+  #
+  # The labeled Go packages under imports/ are committed. Regenerate them with
+  # ../regenerate_bindings.sh after changing a label in wit/world.wit.
+  command: go tool componentize-go -w 'wasmcloud:component-go/wasip3@0.2.0' -w 'wasmcloud:examples/nats-kv-two-servers@0.1.0' build -o build/nats_kv_two_servers.wasm
+  component_path: build/nats_kv_two_servers.wasm
